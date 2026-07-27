@@ -270,6 +270,13 @@
 
                 <div class="header-divider"></div>
 
+                {% if self.header_actions() %}
+                <div class="header-actions">
+                    {% block header_actions %}{% endblock %}
+                </div>
+                <div class="header-divider"></div>
+                {% endif %}
+
                 <div class="header-user">
                     <span>{{ current_user.nombre }}</span>
                     <span class="role-badge">

@@ -159,8 +159,9 @@ def t04():
     assert result['total'] == 3
     assert result['imported'] == 3, result
     assert result['skipped_duplicates'] == 0
-    assert sheet.append_rows.call_count == 1
-    appended = sheet.append_rows.call_args[0][0]
+    assert sheet.update.call_count == 1
+    assert sheet.update.call_args.kwargs['range_name'] == 'A2:J4'
+    appended = sheet.update.call_args.kwargs['values']
     assert len(appended) == 3
     r1, r2, r3 = appended
 
@@ -203,7 +204,8 @@ def t05():
     assert result['imported'] == 1, result
     assert result['skipped_duplicates'] == 2, result
     assert result['skipped_invalid'] == 1, result
-    appended = sheet.append_rows.call_args[0][0]
+    assert sheet.update.call_args.kwargs['range_name'] == 'A3:J3'
+    appended = sheet.update.call_args.kwargs['values']
     assert len(appended) == 1
     assert appended[0][0] == '11'  # max numero existente + 1
     assert appended[0][1] == '59163235509'
@@ -239,7 +241,7 @@ def t06():
         assert 'Importacion completada: 2 importados' in body, body[:500]
         assert 'Lead Uno' in body
         assert 'Importar leads' in body
-        assert sheet.append_rows.called
+        assert sheet.update.called
 test('POST /import sube Excel y muestra resumen al admin', t06)
 
 
@@ -319,6 +321,34 @@ def t11():
     assert phones_match('LID:123456', '123456') is False
     assert phones_match('', '67267197') is False
 test('phones_match tolera formato local/internacional y evita LID', t11)
+
+
+def t12():
+    setup()
+    from app import get_all_leads, get_initialized_sheet
+
+    # Fila vacia en A:J pero con datos sueltos en K (como el ":" que corrio el append)
+    sheet = MagicMock()
+    sheet.get_all_values.return_value = [
+        ['', 'Celular', 'Nombre', 'Interes', 'Estado', 'Observaciones',
+         'Fecha', 'Agente', 'Ultimo contacto', 'Nota interna'],
+        ['', '', '', '', '', '', '', '', '', '', ':', ''],
+        ['', '', '', '', '', '', '', '', '', ''],
+        ['1', '67267197', 'Lead Real', 'Derecho', 'Nuevo', '', '24/12/2026',
+         '', '', 'Importado'],
+    ]
+    leads = get_all_leads(sheet)
+    assert len(leads) == 1, leads
+    assert leads[0]['row_idx'] == 4
+    assert leads[0]['celular'] == '67267197'
+
+    empty_sheet = MagicMock()
+    empty_sheet.get_all_values.return_value = []
+    with patch('app.get_sheet', return_value=empty_sheet):
+        get_initialized_sheet()
+    assert empty_sheet.update.call_args.kwargs['range_name'] == 'A1:J1'
+    assert empty_sheet.update.call_args.kwargs['values'][0][0] == 'Numero'
+test('get_all_leads ignora filas fantasma fuera de A:J y cabecera usa rango explicito', t12)
 
 
 print()

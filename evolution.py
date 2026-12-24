@@ -533,11 +533,11 @@ def _next_numero(leads):
 def _update_lead_cells(sheet, row_idx, updates):
     """Actualiza celdas B (celular) y/o C (nombre) de una fila existente."""
     if 'celular' in updates and 'nombre' in updates:
-        sheet.update(f'B{row_idx}:C{row_idx}', [[updates['celular'], updates['nombre']]])
+        sheet.update(values=[[updates['celular'], updates['nombre']]], range_name=f'B{row_idx}:C{row_idx}')
     elif 'celular' in updates:
-        sheet.update(f'B{row_idx}', [[updates['celular']]])
+        sheet.update(values=[[updates['celular']]], range_name=f'B{row_idx}')
     elif 'nombre' in updates:
-        sheet.update(f'C{row_idx}', [[updates['nombre']]])
+        sheet.update(values=[[updates['nombre']]], range_name=f'C{row_idx}')
 
 
 def process_lead_message(info):
@@ -573,7 +573,10 @@ def process_lead_message(info):
         return {'action': 'ignored', 'reason': 'numero_bloqueado'}
 
     # Imports lazy: los tests existentes parchean funciones en app.py
-    from app import get_all_leads, get_initialized_sheet, get_next_round_robin_agent
+    from app import (
+        get_all_leads, get_initialized_sheet, get_next_round_robin_agent,
+        get_next_row_idx, write_lead_rows,
+    )
 
     sheet = get_initialized_sheet()
     leads = get_all_leads(sheet)
@@ -629,7 +632,7 @@ def process_lead_message(info):
     agente_email = agente.email if agente else ''
     fecha_registro = info.get('fecha_registro') or datetime.now().strftime('%d/%m/%Y')
 
-    sheet.append_row([
+    write_lead_rows(sheet, get_next_row_idx(leads), [[
         _next_numero(leads),
         celular,
         push_name,
@@ -640,7 +643,7 @@ def process_lead_message(info):
         agente_email,
         '',
         nota_interna,
-    ])
+    ]])
     log_whatsapp_event(
         'lead_created', instance=instance, state=None,
         detail=f'{celular} | {interes} | agente={agente_email or "sin asignar"}'

@@ -114,7 +114,7 @@ def t5():
             'celular': '+56911111111', 'nombre': 'Test', 'interes': 'Sistemas',
             'estado': 'Nuevo', 'fecha_registro': '10/07/2026', 'agente': '',
         }, follow_redirects=False)
-        row = mock_sheet.append_row.call_args[0][0]
+        row = mock_sheet.update.call_args.kwargs['values'][0]
         # El primer agente en orden alfabetico es Ana, no Maria
         assert row[7] != 'maria@gmail.com'
         assert row[7] == 'ana@gmail.com'
@@ -134,7 +134,7 @@ def t6():
             'celular': '+56922222222', 'nombre': 'T2', 'interes': 'Sistemas',
             'estado': 'Nuevo', 'fecha_registro': '10/07/2026', 'agente': 'ana@gmail.com',
         }, follow_redirects=False)
-        row = mock_sheet.append_row.call_args[0][0]
+        row = mock_sheet.update.call_args.kwargs['values'][0]
         assert row[7] == 'ana@gmail.com'
 test('Marketing puede override manual con agente especifico', t6)
 
@@ -153,7 +153,7 @@ def t7():
             'celular': '+56933333333', 'nombre': 'T3', 'interes': 'Sistemas',
             'estado': 'Nuevo', 'fecha_registro': '10/07/2026', 'agente': '__none__',
         }, follow_redirects=False)
-        row = mock_sheet.append_row.call_args[0][0]
+        row = mock_sheet.update.call_args.kwargs['values'][0]
         assert row[7] == ''
         idx_after = int(get_config('round_robin_index', 0))
         assert idx_before == idx_after

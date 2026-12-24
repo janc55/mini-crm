@@ -19,7 +19,6 @@ from datetime import datetime
 from models import normalize_name, normalize_phone, phones_match
 
 MAX_ROWS = 5000
-APPEND_CHUNK_SIZE = 200
 
 HEADER_ALIASES = {
     'whatsapp_id': {
@@ -150,7 +149,10 @@ def _interest_from_carrera(carrera):
 def import_leads(rows):
     """Inserta los leads en Google Sheets. Devuelve un resumen con detalles."""
     # Imports lazy para que los tests puedan parchear funciones en app.py
-    from app import get_all_leads, get_initialized_sheet, get_next_round_robin_agent
+    from app import (
+        get_all_leads, get_initialized_sheet, get_next_round_robin_agent,
+        get_next_row_idx, write_lead_rows,
+    )
 
     sheet = get_initialized_sheet()
     leads = get_all_leads(sheet)
@@ -250,12 +252,7 @@ def import_leads(rows):
         })
 
     if new_rows:
-        if hasattr(sheet, 'append_rows'):
-            for start in range(0, len(new_rows), APPEND_CHUNK_SIZE):
-                sheet.append_rows(new_rows[start:start + APPEND_CHUNK_SIZE])
-        else:
-            for r in new_rows:
-                sheet.append_row(r)
+        write_lead_rows(sheet, get_next_row_idx(leads), new_rows)
 
     return {
         'total': len(rows),

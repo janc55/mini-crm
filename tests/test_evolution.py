@@ -84,6 +84,22 @@ def make_sheet(extra_rows=None):
     return sheet
 
 
+def written_rows(sheet):
+    rows = []
+    for call in sheet.update.call_args_list:
+        rng = call.kwargs.get('range_name', '')
+        if not (isinstance(rng, str) and rng.startswith('A') and ':J' in rng):
+            continue
+        values = call.kwargs.get('values')
+        if isinstance(values, list) and values and isinstance(values[0], list):
+            rows.extend(values)
+    return rows
+
+
+def last_written_row(sheet):
+    return written_rows(sheet)[-1]
+
+
 def message_payload(key, text='Hola', push_name='Cliente', message_id='MSG-1',
                     event='messages.upsert', instance='test-inst'):
     return {
@@ -118,7 +134,7 @@ def t01():
         assert r.status_code == 403
         r = post_webhook(c, {}, token='incorrecto')
         assert r.status_code == 403
-        assert not sheet.append_row.called
+        assert not sheet.update.called
 test('Webhook rechaza token faltante o incorrecto', t01)
 
 
@@ -144,7 +160,7 @@ def t02():
         r = post_webhook(c, {'event': 'presence.update', 'instance': 'test-inst', 'data': {}})
         assert r.status_code == 200
         assert r.get_json()['action'] == 'ignored_event'
-        assert not sheet.append_row.called
+        assert not sheet.update.called
 test('Ignora mensajes propios, de grupo y eventos no soportados', t02)
 
 
@@ -162,8 +178,8 @@ def t03():
         assert r.status_code == 200
         body = r.get_json()
         assert body['action'] == 'created', body
-        assert sheet.append_row.call_count == 1
-        row = sheet.append_row.call_args[0][0]
+        assert len(written_rows(sheet)) == 1
+        row = last_written_row(sheet)
         assert row[0] == '1'
         assert row[1] == '+56912345678', row
         assert row[2] == 'Juan Perez'
@@ -189,7 +205,7 @@ def t04():
         r2 = post_webhook(c, payload)
         assert r1.get_json()['action'] == 'created'
         assert r2.get_json()['action'] == 'duplicate'
-        assert sheet.append_row.call_count == 1
+        assert len(written_rows(sheet)) == 1
 test('Idempotencia: webhook repetido con mismo message id no duplica', t04)
 
 
@@ -207,10 +223,10 @@ def t05():
         assert r.status_code == 200
         body = r.get_json()
         assert body['action'] == 'updated_name', body
-        assert not sheet.append_row.called
+        assert not written_rows(sheet)
         assert sheet.update.called
-        args = sheet.update.call_args[0]
-        assert args[0] == 'C2' and args[1] == [['Juan Actualizado']]
+        args = sheet.update.call_args.kwargs
+        assert args['range_name'] == 'C2' and args['values'] == [['Juan Actualizado']]
 test('Deduplica telefono con distinto formato y completa nombre vacio', t05)
 
 
@@ -231,7 +247,7 @@ def t06():
         r = post_webhook(c, payload)
         assert r.status_code == 200
         assert r.get_json()['action'] == 'created'
-        row = sheet.append_row.call_args[0][0]
+        row = last_written_row(sheet)
         assert row[1] == '+56988887777', row
         assert row[3] == 'Odontología', row[3]
         assert 'LID: 123456789012345' in row[9]
@@ -255,7 +271,7 @@ def t07():
         c = app.test_client()
         r = post_webhook(c, payload)
         assert r.status_code == 200
-        row = sheet.append_row.call_args[0][0]
+        row = last_written_row(sheet)
         assert row[1] == '+56977776666', row
         assert row[3] == 'Medicina'
 test('Resuelve telefono usando senderPn cuando no hay remoteJidAlt', t07)
@@ -285,7 +301,7 @@ def t08():
         c = app.test_client()
         r = post_webhook(c, payload)
         assert r.status_code == 200
-        row = sheet.append_row.call_args[0][0]
+        row = last_written_row(sheet)
         assert row[1] == '+56966665555', row
         assert row[3] == 'Administración de Empresas', row[3]
         assert any('/chat/fetchProfile/' in call[1] for call in calls)
@@ -309,7 +325,7 @@ def t09():
         c = app.test_client()
         r = post_webhook(c, payload)
         assert r.status_code == 200
-        row = sheet.append_row.call_args[0][0]
+        row = last_written_row(sheet)
         assert row[1] == 'LID:777000111222333', row
         assert 'numero pendiente' in row[9]
 test('Si no se puede resolver el LID registra placeholder LID:<codigo>', t09)
@@ -334,11 +350,11 @@ def t10():
         assert r.status_code == 200
         body = r.get_json()
         assert body['action'] == 'updated_phone', body
-        assert not sheet.append_row.called
+        assert not written_rows(sheet)
         assert sheet.update.called
-        update_args = sheet.update.call_args[0]
-        assert update_args[0] == 'B2'
-        assert update_args[1] == [['+56955554444']]
+        update_args = sheet.update.call_args.kwargs
+        assert update_args['range_name'] == 'B2'
+        assert update_args['values'] == [['+56955554444']]
 test('Actualiza telefono de un lead que habia quedado con placeholder LID', t10)
 
 
@@ -499,7 +515,7 @@ def t19():
         # Reintento del mismo mensaje no vuelve a procesar/loguear
         r2 = post_webhook(c, payload)
         assert r2.get_json()['action'] == 'duplicate'
-        assert not sheet.append_row.called
+        assert not sheet.update.called
         events = get_whatsapp_events(10)
         ignored = [e for e in events if e['event'] == 'lead_ignored']
         assert len(ignored) == 1 and '17015557208' in ignored[0]['detail'], events
@@ -528,7 +544,7 @@ def t20():
         r = post_webhook(c, payload)
         assert r.status_code == 200
         assert r.get_json()['action'] == 'ignored' and r.get_json()['reason'] == 'numero_bloqueado'
-        assert not sheet.append_row.called
+        assert not sheet.update.called
 test('Bloqueo por numero aplica tambien cuando llega como @lid con remoteJidAlt', t20)
 
 

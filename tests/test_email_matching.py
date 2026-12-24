@@ -96,7 +96,7 @@ def t3():
             'celular': '+56999999999', 'nombre': 'Test', 'interes': 'Sistemas',
             'estado': 'Nuevo', 'fecha_registro': '10/07/2026', 'agente': 'fake@email.com',
         }, follow_redirects=False)
-        row = mock_sheet.append_row.call_args[0][0]
+        row = mock_sheet.update.call_args.kwargs['values'][0]
         assert row[7] == 'maria@gmail.com'
 test('Maria autoasigna su email al crear lead (ignora valor del form)', t3)
 

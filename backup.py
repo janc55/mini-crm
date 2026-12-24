@@ -47,7 +47,7 @@ def run_backup():
         # 3) Limpiar y escribir
         backup_sheet.clear()
         if all_values:
-            backup_sheet.update('A1', all_values)
+            backup_sheet.update(values=all_values, range_name='A1')
 
         Backup.create(row_count, 'success', None)
         logger.info(f'Backup exitoso: {row_count} filas')

@@ -127,8 +127,30 @@ def get_initialized_sheet():
     values = sheet.get_all_values()
     if not values:
         headers = ['Numero', 'Celular', 'Nombre', 'Interés', 'Estado', 'Observaciones', 'Fecha Registro', 'Agente', 'Último contacto', 'Nota interna']
-        sheet.append_row(headers)
+        sheet.update(values=[headers], range_name='A1:J1')
     return sheet
+
+
+def get_next_row_idx(leads):
+    """Devuelve la siguiente fila libre debajo de los leads con datos reales."""
+    max_row = 1
+    for lead in leads:
+        try:
+            idx = int(lead.get('row_idx') or 0)
+            if idx > max_row:
+                max_row = idx
+        except (TypeError, ValueError):
+            continue
+    return max_row + 1
+
+
+def write_lead_rows(sheet, start_row, rows, chunk_size=200):
+    """Escribe filas de leads con rango explicito A:J (evita offsets de append)."""
+    for offset in range(0, len(rows), chunk_size):
+        chunk = rows[offset:offset + chunk_size]
+        start = start_row + offset
+        end = start + len(chunk) - 1
+        sheet.update(values=chunk, range_name=f'A{start}:J{end}')
 
 
 def get_all_leads(sheet):
@@ -138,19 +160,24 @@ def get_all_leads(sheet):
 
     leads = []
     for idx, r in enumerate(rows[1:], start=2):
-        row_data = r + [''] * (10 - len(r))
+        row_data = list(r[:10]) + [''] * max(0, 10 - len(r))
+        values = [(str(row_data[i]) if row_data[i] is not None else '').strip() for i in range(10)]
+        # Ignorar filas completamente vacias (por ejemplo, celdas con datos
+        # sueltos fuera de A:J) para no mostrar leads fantasma.
+        if not any(values):
+            continue
         leads.append({
             'row_idx': idx,
-            'numero': row_data[0].strip(),
-            'celular': row_data[1].strip(),
-            'nombre': row_data[2].strip(),
-            'interes': row_data[3].strip(),
-            'estado': row_data[4].strip(),
-            'observaciones': row_data[5].strip(),
-            'fecha_registro': row_data[6].strip(),
-            'agente': row_data[7].strip(),
-            'ultimo_contacto': row_data[8].strip(),
-            'nota_interna': row_data[9].strip(),
+            'numero': values[0],
+            'celular': values[1],
+            'nombre': values[2],
+            'interes': values[3],
+            'estado': values[4],
+            'observaciones': values[5],
+            'fecha_registro': values[6],
+            'agente': values[7],
+            'ultimo_contacto': values[8],
+            'nota_interna': values[9],
         })
     return leads
 
@@ -322,7 +349,7 @@ def add_lead():
                     continue
             next_numero = str(max_numero + 1)
 
-            sheet.append_row([next_numero, celular, nombre, interes, estado, observaciones, fecha_registro, agente, ultimo_contacto, nota_interna])
+            write_lead_rows(sheet, get_next_row_idx(leads), [[next_numero, celular, nombre, interes, estado, observaciones, fecha_registro, agente, ultimo_contacto, nota_interna]])
             flash("Lead registrado exitosamente.", "success")
             return redirect(url_for('index'))
         except Exception as e:
@@ -402,7 +429,7 @@ def edit_lead(celular):
         try:
             row_idx = lead_to_edit['row_idx']
             range_name = f"A{row_idx}:J{row_idx}"
-            sheet.update(range_name, [[lead_to_edit['numero'], nuevo_celular, nombre, interes, estado, observaciones, fecha_registro, agente, ultimo_contacto, nota_interna]])
+            sheet.update(values=[[lead_to_edit['numero'], nuevo_celular, nombre, interes, estado, observaciones, fecha_registro, agente, ultimo_contacto, nota_interna]], range_name=range_name)
             flash("Lead actualizado exitosamente.", "success")
             return redirect(url_for('index'))
         except Exception as e:

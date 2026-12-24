@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% block title %}Importar leads - Mini CRM{% endblock %}
+
+{% block header_actions %}
+<a href="{{ url_for('admin.panel') }}" class="btn btn-secondary">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"></polyline>
+    </svg>
+    Volver al panel
+</a>
+{% endblock %}
+
+{% block content %}
+<div style="padding: 0 1rem;">
+    <div style="max-width: 1000px; margin: 0 auto;">
+
+        <div class="card" style="margin-bottom: 1rem;">
+            <h2 style="margin-bottom: 0.25rem; font-size: 1.35rem;">Importar leads desde Excel</h2>
+            <p style="color: var(--text-muted); margin-bottom: 1.25rem; font-size: 0.9rem;">
+                Subi el Excel exportado por el agente de Meta. Los leads se agregan al Google Sheet con estado
+                <strong>Nuevo</strong>, agente asignado por <strong>Round Robin</strong> y sin observaciones.
+            </p>
+
+            <form method="POST" action="{{ url_for('admin.import_leads') }}" enctype="multipart/form-data">
+                <div class="form-group">
+                    <label for="archivo">Archivo Excel (.xlsx / .xlsm)</label>
+                    <input type="file" name="archivo" id="archivo" class="form-control" accept=".xlsx,.xlsm" required>
+                    <span class="form-hint">Maximo 10 MB y hasta 5000 filas por carga.</span>
+                </div>
+                <div class="form-actions">
+                    <a href="{{ url_for('admin.panel') }}" class="btn btn-secondary">Cancelar</a>
+                    <button type="submit" class="btn btn-primary">Importar leads</button>
+                </div>
+            </form>
+        </div>
+
+        {% if result %}
+        <div class="card" style="margin-bottom: 1rem;">
+            <h3 style="font-size: 1.05rem; margin-bottom: 0.75rem;">Resumen de la importacion</h3>
+            <div class="whatsapp-status-grid" style="margin-top: 0;">
+                <div class="whatsapp-status-item">
+                    <span class="label">Filas leidas</span>
+                    <span class="value" style="font-size: 1.2rem; font-weight: 700;">{{ result.total }}</span>
+                </div>
+                <div class="whatsapp-status-item">
+                    <span class="label">Importados</span>
+                    <span class="value" style="font-size: 1.2rem; font-weight: 700; color: #34d399;">{{ result.imported }}</span>
+                </div>
+                <div class="whatsapp-status-item">
+                    <span class="label">Duplicados omitidos</span>
+                    <span class="value" style="font-size: 1.2rem; font-weight: 700; color: #fbbf24;">{{ result.skipped_duplicates }}</span>
+                </div>
+                <div class="whatsapp-status-item">
+                    <span class="label">Invalidos</span>
+                    <span class="value" style="font-size: 1.2rem; font-weight: 700; color: #f87171;">{{ result.skipped_invalid }}</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 1rem;">
+            <h3 style="font-size: 1rem; margin-bottom: 0.75rem;">Detalle por fila</h3>
+            <div class="table-wrapper" style="border: none;">
+                <table class="leads-table" style="margin: 0;">
+                    <thead>
+                        <tr>
+                            <th>Estado</th>
+                            <th>Nombre</th>
+                            <th>Celular</th>
+                            <th>Interes</th>
+                            <th>Agente</th>
+                            <th>Detalle</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for d in result.details[:300] %}
+                        <tr>
+                            <td>
+                                {% if d.estado == 'importado' %}
+                                    <span class="badge estado-inscrito">Importado</span>
+                                {% elif d.estado == 'duplicado' %}
+                                    <span class="badge estado-visitara">Duplicado</span>
+                                {% else %}
+                                    <span class="badge estado-incorrecto">Invalido</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ d.nombre }}</td>
+                            <td class="text-accent">{{ d.celular }}</td>
+                            <td>{{ d.interes }}</td>
+                            <td style="font-size: 0.8rem;">{{ d.agente }}</td>
+                            <td style="font-size: 0.8rem; color: var(--text-muted);">{{ d.motivo }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if result.details|length > 300 %}
+            <p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 0.75rem;">
+                Mostrando las primeras 300 filas de {{ result.details|length }}.
+            </p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <div class="info-box">
+            <strong>Como se mapean las columnas del Excel:</strong>
+            <ul>
+                <li><strong>Celular</strong> &rarr; columna Celular. Si esta vacio se usa <strong>WhatsApp ID</strong>.</li>
+                <li><strong>Nombre completo</strong> &rarr; columna Nombre.</li>
+                <li><strong>Carrera</strong> &rarr; columna Interes (se normaliza si coincide con un interes conocido).</li>
+                <li><strong>WhatsApp ID</strong> y <strong>Cedula de identidad</strong> &rarr; se guardan en Nota interna para no perderlos.</li>
+                <li><strong>Estado</strong> = Nuevo, <strong>Observaciones</strong> vacio, <strong>Fecha</strong> = hoy, <strong>Agente</strong> = Round Robin.</li>
+                <li>Se omiten filas sin celular/WhatsApp ID y leads cuyo numero ya exista (comparando formato local e internacional, ej. 67267197 = 59167267197).</li>
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}

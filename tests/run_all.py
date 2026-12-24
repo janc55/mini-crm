@@ -20,6 +20,8 @@ TEST_FILES = [
     'test_round_robin.py',
     'test_stats.py',
     'test_backup.py',
+    'test_evolution.py',
+    'test_import.py',
 ]
 
 # Limpiar DB de tests anterior (la recreamos al inicio de cada test)
@@ -46,6 +48,7 @@ for test_file in TEST_FILES:
     env = os.environ.copy()
     # Aniadir el directorio raiz al PYTHONPATH para que `import app` funcione
     env['PYTHONPATH'] = PROJECT_ROOT + os.pathsep + env.get('PYTHONPATH', '')
+    env['CRM_DISABLE_SCHEDULER'] = '1'
     result = subprocess.run(
         [sys.executable, path],
         capture_output=True,

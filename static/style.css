@@ -1079,6 +1079,131 @@ textarea.form-control {
     color: #fbbf24;
 }
 
+/* === Banner estado WhatsApp / Evolution API === */
+.whatsapp-banner {
+    padding: 0 1rem;
+    margin-top: 0.75rem;
+}
+.whatsapp-banner-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.8rem 1rem;
+    border-radius: var(--radius-md);
+    font-size: 0.88rem;
+    flex-wrap: wrap;
+}
+.whatsapp-banner-inner svg {
+    flex-shrink: 0;
+}
+.whatsapp-banner-text {
+    flex: 1;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+.whatsapp-banner-danger {
+    background: var(--danger-light);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #f87171;
+}
+.whatsapp-banner-warning {
+    background: var(--warning-light);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fbbf24;
+}
+
+/* === Pagina de estado WhatsApp / Evolution API === */
+.whatsapp-status-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+.whatsapp-status-item {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    padding: 0.6rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+}
+.whatsapp-status-item .label {
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.whatsapp-status-item .value {
+    font-size: 0.88rem;
+    word-break: break-word;
+}
+.whatsapp-webhook-url {
+    display: block;
+    background: rgba(255, 255, 255, 0.08);
+    padding: 0.5rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    word-break: break-all;
+}
+
+/* === Panel administrativo === */
+.admin-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem;
+}
+.admin-card {
+    display: flex;
+    gap: 0.9rem;
+    align-items: flex-start;
+    padding: 1rem;
+    background: var(--bg-card, rgba(255, 255, 255, 0.03));
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
+}
+.admin-card:hover {
+    border-color: rgba(129, 140, 248, 0.55);
+    background: rgba(99, 102, 241, 0.06);
+    transform: translateY(-1px);
+}
+.admin-card-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.admin-card-body {
+    min-width: 0;
+}
+.admin-card-body h3 {
+    margin: 0 0 0.25rem;
+    font-size: 0.98rem;
+    color: var(--text-primary);
+}
+.admin-card-body p {
+    margin: 0 0 0.5rem;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+.admin-card-meta {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    opacity: 0.85;
+}
+
 /* === Modal === */
 .modal {
     position: fixed;

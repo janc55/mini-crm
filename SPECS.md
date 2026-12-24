@@ -193,6 +193,58 @@ Copia completa del Google Sheet principal al sheet configurado en `GOOGLE_SHEET_
 - El sheet de backup debe existir y la cuenta de servicio debe tener permisos de editor sobre él.
 - Si el backup está vacío o no configurado, se muestra un error claro en la UI al intentar ejecutarlo.
 
+## Importación de leads desde Excel y panel administrativo
+
+### Importación (`GET/POST /import`, admin + marketing)
+
+- Acepta `.xlsx`/`.xlsm` (máx. 10 MB, hasta 5000 filas). Requiere `openpyxl`.
+- Columnas esperadas del export del agente de Meta (tolera acentos, mayúsculas, orden distinto y columnas extra):
+  `WhatsApp ID | Nombre completo | Cédula de identidad | Carrera | Celular`.
+- Mapeo al sheet:
+  - `Celular` → Celular (si está vacío usa `WhatsApp ID`).
+  - `Nombre completo` → Nombre.
+  - `Carrera` → Interés (normalizado a interés conocido si coincide).
+  - `Estado` = `Nuevo`; `Observaciones` vacío; `Fecha` = fecha actual; `Agente` = Round Robin.
+  - `WhatsApp ID` y `Cédula` se conservan en Nota interna.
+- Deduplica contra el sheet y dentro del mismo archivo, comparando formato local e internacional (`67267197` = `59167267197`) mediante `phones_match`.
+- Muestra resumen (importados, duplicados, inválidos) y detalle por fila.
+
+### Panel administrativo (`GET /admin`, admin + marketing)
+
+- Centraliza el acceso a **Usuarios**, **Importar leads**, **Backups**, **Round Robin** y **WhatsApp / Evolution API** (marketing ve solo las tarjetas que le corresponden).
+- El navbar de escritorio/móvil/bottom-nav muestra **Admin/Gestión** en lugar de los enlaces sueltos, reduciendo el desorden para el rol administrador.
+
+## Integración con Evolution API (automatización de leads)
+
+Permite registrar y clasificar automáticamente los leads que escriben por WhatsApp usando Evolution API. El CRM **no envía mensajes**; solo recibe el webhook y escribe en Google Sheets. El agente de Meta sigue gestionando la conversación.
+
+### Componentes
+
+- `evolution.py`: blueprint `evolution` con:
+  - `POST /webhooks/evolution?token=...` (valida token, procesa `MESSAGES_UPSERT`, `CONNECTION_UPDATE`, `QRCODE_UPDATED`).
+  - `GET /config/whatsapp` (marketing/admin): estado de conexión, historial, URL del webhook y acciones.
+  - `POST /config/whatsapp/check`: verifica `GET /instance/connectionState/{instance}`.
+  - `POST /config/whatsapp/webhook` (admin): configura el webhook en Evolution.
+  - `POST /config/whatsapp/connect` (admin): solicita QR de reconexión.
+- `models.py`: tablas SQLite `whatsapp_connection`, `whatsapp_events`, `whatsapp_contacts` (caché LID↔teléfono) y `whatsapp_messages` (idempotencia por `key.id`).
+- `scripts/evolution_check.py`: diagnóstico en vivo (`status`, `probe-lid`, `lookup-number`, `sync`, `setup-webhook`, `connect`).
+- Scheduler: polling de conexión cada `EVOLUTION_POLL_SECONDS` (default 120 s) y banner global en `base.html` cuando la sesión no está `open` o no se pudo verificar.
+
+### Registro y clasificación del lead
+
+- Ignora `fromMe=true`, grupos, broadcasts y eventos no soportados.
+- Extrae teléfono de `remoteJidAlt` / `senderPn` / JIDs de teléfono; si solo llega un `@lid`, intenta resolverlo con caché local y endpoints `fetchProfile`, `whatsappNumbers` y `findContacts` de Evolution.
+- Si no se puede resolver el LID, registra el lead con `Celular = LID:<codigo>` y lo actualiza cuando más tarde aparece el teléfono.
+- Deduplica por celular normalizado (solo dígitos) y por `message_id`.
+- Clasifica el interés según palabras clave del primer mensaje (fallback `Sin especificar`).
+- Estado inicial `Nuevo`, agente por Round Robin, `Observaciones = Mensaje inicial: ...`, `Nota interna = LID: ...` si aplica.
+
+### Estado de conexión y coexistencia
+
+- `CONNECTION_UPDATE` y polling guardan `state` (`open`/`connecting`/`close`/`unknown`) y `statusReason` (401 sesión cerrada, 440 sesión reemplazada, etc.).
+- El banner global avisa a todos los usuarios; los supervisores acceden a `/config/whatsapp` y pueden solicitar un QR de reconexión.
+- Evolution usa una conexión WhatsApp Web/Baileys (dispositivo vinculado). Abrir/cerrar otras sesiones de WhatsApp Web o coexistir con el agente de Meta/Cloud API en el mismo número puede cerrar la sesión o impedir descifrar mensajes; el CRM solo detecta y avisa, no puede evitar esa limitación de WhatsApp. Ver `EVOLUTION.md` para recomendaciones.
+
 ## Alcance
 
 ### Incluye
@@ -208,8 +260,7 @@ Copia completa del Google Sheet principal al sheet configurado en `GOOGLE_SHEET_
 
 ### No incluye
 
-- Automatizaciones avanzadas.
-- Integración con WhatsApp (entrada manual).
+- Envío de mensajes por WhatsApp (la conversación la gestiona el agente de Meta; el CRM solo registra leads).
 - Reportes complejos.
 - Roles o permisos.
 - Embudos de ventas.

@@ -5,4 +5,5 @@ python-dotenv
 flask-login
 apscheduler
 gunicorn
+openpyxl
 

@@ -7,8 +7,13 @@ Una aplicación web ultraligera y responsive para registrar y gestionar leads de
 - **Estructura limpia:** Sin frameworks CSS o JS, construido con HTML5 y CSS vanilla con un diseño oscuro premium.
 - **Base de datos en vivo:** Integración directa con Google Sheets (`gspread`).
 - **CRUD completo:** Registrar, leer, buscar, editar y eliminar leads.
-- **Validaciones robustas:** Comprobación de duplicados por número de celular, campos obligatorios e interés de mínimo 2 caracteres.
+- **Validaciones robustas:** Comprobación de duplicados por número de celular (normalizado), campos obligatorios e interés de mínimo 2 caracteres.
+- **Registro automático por WhatsApp (Evolution API):** webhook que registra y clasifica leads sin enviar mensajes; resuelve identificadores `@lid` a número real y avisa si la sesión de WhatsApp se cierra.
+- **Importación de leads desde Excel:** carga el export del agente de Meta, mapea columnas, evita duplicados y asigna agentes por Round Robin.
+- **Panel administrativo:** centraliza Usuarios, Importar leads, Backups, Round Robin y WhatsApp/Evolution.
 - **Configuración rápida:** Estados modificables a través de un array en `app.py`.
+
+> Integración WhatsApp: ver [EVOLUTION.md](EVOLUTION.md) para configuración, resolución de LID, diagnóstico en vivo y análisis de coexistencia con el agente de Meta.
 
 ---
 
@@ -48,6 +53,26 @@ Crea un archivo llamado `.env` en la raíz de tu proyecto y define tu ID de hoja
 GOOGLE_SHEET_ID=TU_ID_DE_GOOGLE_SHEET
 SECRET_KEY=clave-secreta-para-sesiones-flask
 ```
+
+### Pasos para configurar Evolution API (opcional)
+
+El registro automático de leads por WhatsApp se configura con estas variables en `.env`:
+
+```env
+EVOLUTION_API_URL=https://tu-evolution-api
+EVOLUTION_API_KEY=tu-api-key
+EVOLUTION_INSTANCE=tu-instancia
+EVOLUTION_WEBHOOK_TOKEN=secreto-para-validar-webhook
+CRM_PUBLIC_URL=https://tu-crm-publico
+```
+
+Luego configura el webhook desde el CRM (menú **WhatsApp**) o con:
+
+```bash
+python scripts/evolution_check.py setup-webhook https://tu-crm-publico
+```
+
+Detalles completos y pruebas en vivo en [EVOLUTION.md](EVOLUTION.md).
 
 ---
 

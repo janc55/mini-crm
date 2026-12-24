@@ -8,12 +8,17 @@ from dotenv import load_dotenv
 import gspread
 from oauth2client.service_account import ServiceAccountCredentials
 
-from models import init_db, User, normalize_name, get_config, set_config, ESTADOS, ESTADO_BADGE_CLASS, ESTADO_BADGE_CLASS_NORM
+from models import init_db, User, normalize_name, normalize_phone, phones_match, get_config, set_config, ESTADOS, ESTADO_BADGE_CLASS, ESTADO_BADGE_CLASS_NORM
 from auth import auth_bp, requires_role
 from users import users_bp
 from config import config_bp
 from stats import stats_bp
 from backup import backup_bp
+from admin import admin_bp
+from evolution import (
+    evolution_bp, get_whatsapp_status_for_ui, is_evolution_configured,
+    get_poll_seconds, sync_connection_state,
+)
 
 from apscheduler.schedulers.background import BackgroundScheduler
 import atexit
@@ -44,11 +49,13 @@ app.register_blueprint(users_bp)
 app.register_blueprint(config_bp)
 app.register_blueprint(stats_bp)
 app.register_blueprint(backup_bp)
+app.register_blueprint(admin_bp)
+app.register_blueprint(evolution_bp)
 
 # Inicializar scheduler para backups automaticos
 # Solo se inicia una vez (evitar doble ejecucion con el reloader de Flask en debug)
 _scheduler = None
-if not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
+if os.environ.get('CRM_DISABLE_SCHEDULER') != '1' and (not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true'):
     if _scheduler is None:
         _scheduler = BackgroundScheduler(daemon=True)
         # Import lazy para evitar circular import
@@ -63,6 +70,17 @@ if not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
             name='Backup diario del sheet',
             replace_existing=True,
         )
+        # Verificacion periodica de la conexion de WhatsApp (Evolution API)
+        if is_evolution_configured():
+            _scheduler.add_job(
+                func=sync_connection_state,
+                trigger='interval',
+                seconds=get_poll_seconds(),
+                id='evolution_connection_check',
+                name='Verificacion conexion Evolution API',
+                replace_existing=True,
+                next_run_time=datetime.now(),
+            )
         _scheduler.start()
         # Apagar el scheduler al cerrar el proceso
         atexit.register(lambda: _scheduler.shutdown(wait=False))
@@ -175,6 +193,7 @@ def inject_globals():
         'estado_badge_class': lambda estado: ESTADO_BADGE_CLASS_NORM.get(
             normalize_name(estado or ''), 'estado-default'
         ),
+        'whatsapp_status': get_whatsapp_status_for_ui(),
     }
 
 
@@ -290,7 +309,7 @@ def add_lead():
             leads = get_all_leads(sheet)
 
             for lead in leads:
-                if lead['celular'] == celular:
+                if lead['celular'] == celular or phones_match(lead['celular'], celular):
                     return render_template('add.html', estados=ESTADOS, intereses=INTERESES, agents=User.all_agents(), form=request.form, duplicate_celular=celular)
 
             max_numero = 0
@@ -370,7 +389,9 @@ def edit_lead(celular):
 
         if nuevo_celular != celular:
             for l in leads:
-                if l['celular'] == nuevo_celular:
+                if l.get('row_idx') == lead_to_edit['row_idx']:
+                    continue
+                if l['celular'] == nuevo_celular or phones_match(l['celular'], nuevo_celular):
                     flash(f"El celular '{nuevo_celular}' ya está registrado en otro lead.", "error")
                     return render_template('edit.html', estados=ESTADOS, intereses=INTERESES, agents=User.all_agents(), lead=request.form, original_celular=celular)
 

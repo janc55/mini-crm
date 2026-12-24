@@ -1,6 +1,8 @@
 import sqlite3
 import os
+import re
 import unicodedata
+from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_login import UserMixin
 
@@ -21,6 +23,41 @@ def normalize_name(value):
         return ''
     nfkd = unicodedata.normalize('NFKD', value)
     return ''.join(c for c in nfkd if not unicodedata.combining(c)).lower().strip()
+
+
+def now_str():
+    """Timestamp local legible para tablas propias de WhatsApp/Evolution."""
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def normalize_phone(value):
+    """Devuelve solo digitos del celular. Ignora identificadores LID placeholder."""
+    if not value:
+        return ''
+    s = str(value).strip()
+    if s.upper().startswith('LID:'):
+        return ''
+    return re.sub(r'\D', '', s)
+
+
+def format_phone(digits):
+    """Formato canonico para celulares resueltos desde WhatsApp."""
+    digits = re.sub(r'\D', '', str(digits or ''))
+    return f'+{digits}' if digits else ''
+
+
+def phones_match(a, b):
+    """Compara telefonos tolerando formato internacional vs local (ej. 591 + 8 digitos)."""
+    da = normalize_phone(a).lstrip('0')
+    db = normalize_phone(b).lstrip('0')
+    if not da or not db:
+        return False
+    if da == db:
+        return True
+    short, long_ = sorted((da, db), key=len)
+    # Numero local de al menos 8 digitos contenido al final del internacional
+    # con codigo de pais de 1 a 3 digitos.
+    return len(short) >= 8 and 0 < len(long_) - len(short) <= 3 and long_.endswith(short)
 
 
 def get_config(key, default=None):
@@ -64,6 +101,47 @@ def init_db():
             row_count INTEGER,
             status TEXT NOT NULL,
             error_message TEXT
+        )
+    ''')
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS whatsapp_connection (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            instance TEXT,
+            state TEXT,
+            status_reason TEXT,
+            profile_name TEXT,
+            wuid TEXT,
+            source TEXT,
+            error TEXT,
+            updated_at TEXT
+        )
+    ''')
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS whatsapp_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT,
+            event TEXT NOT NULL,
+            instance TEXT,
+            state TEXT,
+            detail TEXT
+        )
+    ''')
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS whatsapp_contacts (
+            lid TEXT PRIMARY KEY,
+            phone TEXT,
+            push_name TEXT,
+            updated_at TEXT
+        )
+    ''')
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS whatsapp_messages (
+            message_id TEXT PRIMARY KEY,
+            instance TEXT,
+            status TEXT,
+            detail TEXT,
+            created_at TEXT,
+            updated_at TEXT
         )
     ''')
     conn.commit()
@@ -334,3 +412,144 @@ class Backup:
         row = conn.execute('SELECT * FROM backups ORDER BY id DESC LIMIT 1').fetchone()
         conn.close()
         return dict(row) if row else None
+
+
+def get_whatsapp_status():
+    """Estado persistido de la conexion WhatsApp/Evolution (o None si aun no hay datos)."""
+    conn = get_db()
+    row = conn.execute('SELECT * FROM whatsapp_connection WHERE id = 1').fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def save_whatsapp_status(state, instance=None, status_reason=None, profile_name=None,
+                         wuid=None, source='webhook', error=None, updated_at=None):
+    """Guarda/actualiza el estado de conexion. Preserva profile_name/wuid si no se envian."""
+    current = get_whatsapp_status() or {}
+    payload = (
+        instance if instance is not None else current.get('instance'),
+        state,
+        status_reason,
+        profile_name if profile_name is not None else current.get('profile_name'),
+        wuid if wuid is not None else current.get('wuid'),
+        source,
+        error,
+        updated_at or now_str(),
+    )
+    conn = get_db()
+    conn.execute(
+        '''INSERT OR REPLACE INTO whatsapp_connection
+           (id, instance, state, status_reason, profile_name, wuid, source, error, updated_at)
+           VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)''',
+        payload
+    )
+    conn.commit()
+    conn.close()
+
+
+def log_whatsapp_event(event, instance=None, state=None, detail=None):
+    detail = (str(detail)[:1000] if detail is not None else None)
+    conn = get_db()
+    conn.execute(
+        'INSERT INTO whatsapp_events (created_at, event, instance, state, detail) VALUES (?, ?, ?, ?, ?)',
+        (now_str(), event, instance, state, detail)
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_whatsapp_events(limit=30):
+    conn = get_db()
+    rows = conn.execute(
+        'SELECT * FROM whatsapp_events ORDER BY id DESC LIMIT ?', (limit,)
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+class WhatsAppContact:
+    """Cache persistente LID <-> telefono para resolver mensajes de WhatsApp."""
+
+    @staticmethod
+    def get_phone_by_lid(lid):
+        conn = get_db()
+        row = conn.execute('SELECT phone FROM whatsapp_contacts WHERE lid = ?', (lid,)).fetchone()
+        conn.close()
+        return row['phone'] if row and row['phone'] else None
+
+    @staticmethod
+    def get_lid_by_phone(phone):
+        conn = get_db()
+        row = conn.execute('SELECT lid FROM whatsapp_contacts WHERE phone = ?', (phone,)).fetchone()
+        conn.close()
+        return row['lid'] if row else None
+
+    @staticmethod
+    def save(lid, phone=None, push_name=None):
+        if not lid:
+            return
+        existing = None
+        conn = get_db()
+        row = conn.execute('SELECT * FROM whatsapp_contacts WHERE lid = ?', (lid,)).fetchone()
+        if row:
+            existing = dict(row)
+        conn.close()
+        phone = phone or (existing.get('phone') if existing else None) or None
+        push_name = push_name or (existing.get('push_name') if existing else None) or None
+        conn = get_db()
+        conn.execute(
+            'INSERT OR REPLACE INTO whatsapp_contacts (lid, phone, push_name, updated_at) VALUES (?, ?, ?, ?)',
+            (lid, phone, push_name, now_str())
+        )
+        conn.commit()
+        conn.close()
+
+
+class WhatsAppMessage:
+    """Control de idempotencia para webhooks repetidos de Evolution API."""
+
+    @staticmethod
+    def begin(message_id, instance=None):
+        """True si el mensaje debe procesarse; False si ya fue procesado o esta en curso."""
+        if not message_id:
+            return True
+        conn = get_db()
+        row = conn.execute('SELECT status FROM whatsapp_messages WHERE message_id = ?', (message_id,)).fetchone()
+        if row:
+            if row['status'] == 'error':
+                conn.execute(
+                    "UPDATE whatsapp_messages SET status = 'processing', updated_at = ? WHERE message_id = ?",
+                    (now_str(), message_id)
+                )
+                conn.commit()
+                conn.close()
+                return True
+            conn.close()
+            return False
+        conn.execute(
+            '''INSERT INTO whatsapp_messages (message_id, instance, status, created_at, updated_at)
+               VALUES (?, ?, 'processing', ?, ?)''',
+            (message_id, instance, now_str(), now_str())
+        )
+        conn.commit()
+        conn.close()
+        return True
+
+    @staticmethod
+    def finish(message_id, status, detail=None):
+        if not message_id:
+            return
+        detail = str(detail)[:500] if detail else None
+        conn = get_db()
+        cur = conn.execute(
+            'UPDATE whatsapp_messages SET status = ?, detail = ?, updated_at = ? WHERE message_id = ?',
+            (status, detail, now_str(), message_id)
+        )
+        if cur.rowcount == 0:
+            conn.execute(
+                '''INSERT INTO whatsapp_messages (message_id, status, detail, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?)''',
+                (message_id, status, detail, now_str(), now_str())
+            )
+        conn.commit()
+        conn.close()

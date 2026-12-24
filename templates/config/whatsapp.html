@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp / Evolution API - Mini CRM{% endblock %}
+
+{% block header_actions %}
+<a href="{{ url_for('index') }}" class="btn btn-secondary">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 18 9 12 15 6"></polyline>
+    </svg>
+    Volver
+</a>
+{% endblock %}
+
+{% block content %}
+<div style="padding: 0 1rem;">
+    <div style="max-width: 950px; margin: 0 auto;">
+
+        {% if not configured %}
+        <div class="card">
+            <h2 style="margin-bottom: 0.25rem; font-size: 1.35rem;">WhatsApp / Evolution API</h2>
+            <p style="color: var(--text-muted); margin-bottom: 1rem; font-size: 0.9rem;">
+                Integracion para registrar leads automaticamente desde WhatsApp (solo recepcion, sin envio de mensajes).
+            </p>
+            <div class="alert alert-warning" style="margin-bottom: 1rem;">
+                <span>La integracion todavia no esta configurada en el archivo <code>.env</code>.</span>
+            </div>
+            <div class="info-box">
+                <strong>Variables necesarias en <code>.env</code>:</strong>
+                <ul>
+                    <li><code>EVOLUTION_API_URL</code>: URL base de Evolution API (ej. https://evo.tu-dominio.com).</li>
+                    <li><code>EVOLUTION_API_KEY</code>: API key global o de la instancia.</li>
+                    <li><code>EVOLUTION_INSTANCE</code>: nombre de la instancia en Evolution API.</li>
+                    <li><code>EVOLUTION_WEBHOOK_TOKEN</code>: secreto para validar el webhook que envia Evolution.</li>
+                    <li><code>CRM_PUBLIC_URL</code>: URL publica de este CRM (ej. https://crm.tu-dominio.com).</li>
+                </ul>
+            </div>
+        </div>
+        {% else %}
+
+        {% set raw = status.status %}
+        <div class="card" style="margin-bottom: 1rem;">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+                <div>
+                    <h2 style="margin-bottom: 0.25rem; font-size: 1.35rem;">WhatsApp / Evolution API</h2>
+                    <p style="color: var(--text-muted); margin: 0; font-size: 0.9rem;">
+                        Instancia: <strong>{{ status.instance }}</strong>
+                    </p>
+                </div>
+                <div>
+                    {% if status.state == 'open' and not status.problem %}
+                        <span class="badge estado-inscrito" style="font-size: 0.85rem; padding: 0.35rem 0.75rem;">Conectado</span>
+                    {% elif status.state == 'connecting' %}
+                        <span class="badge estado-visitara" style="font-size: 0.85rem; padding: 0.35rem 0.75rem;">Conectando / QR</span>
+                    {% elif status.state == 'close' %}
+                        <span class="badge estado-incorrecto" style="font-size: 0.85rem; padding: 0.35rem 0.75rem;">Desconectado</span>
+                    {% else %}
+                        <span class="badge estado-default" style="font-size: 0.85rem; padding: 0.35rem 0.75rem;">Sin verificar</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if status.problem %}
+            <div class="alert alert-warning" style="margin-top: 1rem; margin-bottom: 0;">
+                <span>{{ status.banner }}</span>
+            </div>
+            {% endif %}
+
+            <div class="whatsapp-status-grid">
+                <div class="whatsapp-status-item">
+                    <span class="label">Estado</span>
+                    <span class="value">{{ status.state or 'unknown' }}</span>
+                </div>
+                <div class="whatsapp-status-item">
+                    <span class="label">Ultima actualizacion</span>
+                    <span class="value">{{ status.updated_at or '-' }}</span>
+                </div>
+                <div class="whatsapp-status-item">
+                    <span class="label">Origen</span>
+                    <span class="value">{{ status.source or '-' }}</span>
+                </div>
+                <div class="whatsapp-status-item">
+                    <span class="label">Motivo / detalle</span>
+                    <span class="value">{{ status.reason or status.error or '-' }}</span>
+                </div>
+                {% if status.profile_name %}
+                <div class="whatsapp-status-item">
+                    <span class="label">Perfil conectado</span>
+                    <span class="value">{{ status.profile_name }}</span>
+                </div>
+                {% endif %}
+                {% if status.wuid %}
+                <div class="whatsapp-status-item">
+                    <span class="label">WUID</span>
+                    <span class="value">{{ status.wuid }}</span>
+                </div>
+                {% endif %}
+            </div>
+
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 1.25rem;">
+                <form method="POST" action="{{ url_for('evolution.check_whatsapp') }}" style="display: inline;">
+                    <button type="submit" class="btn btn-primary">Verificar ahora</button>
+                </form>
+                {% if current_user.has_role('admin') %}
+                <form method="POST" action="{{ url_for('evolution.setup_webhook') }}" style="display: inline;">
+                    <button type="submit" class="btn btn-secondary" onclick="return confirm('Configurar el webhook de esta instancia en Evolution API?')">
+                        Configurar webhook en Evolution
+                    </button>
+                </form>
+                <form method="POST" action="{{ url_for('evolution.connect_whatsapp') }}" style="display: inline;">
+                    <button type="submit" class="btn btn-secondary">Ver QR de reconexion</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if qr %}
+        <div class="card" style="margin-bottom: 1rem;">
+            <h3 style="font-size: 1rem; margin-bottom: 0.75rem;">Reconexion de WhatsApp</h3>
+            {% if qr.state == 'open' %}
+                <div class="alert alert-success"><span>La instancia ya esta conectada. No necesitas escanear un QR.</span></div>
+            {% endif %}
+            {% if qr.base64 %}
+                <div style="background: #fff; padding: 1rem; border-radius: var(--radius-md); display: inline-block; margin-bottom: 0.75rem;">
+                    <img src="{{ qr.base64 }}" alt="QR de WhatsApp" style="display: block; width: 260px; height: 260px;">
+                </div>
+                <p style="color: var(--text-muted); font-size: 0.85rem;">
+                    Abre WhatsApp en el telefono de la cuenta y vincula este dispositivo escaneando el codigo.
+                    El QR vence en pocos minutos; si expira vuelve a solicitar uno nuevo.
+                </p>
+            {% endif %}
+            {% if qr.pairing_code %}
+                <p style="margin-bottom: 0.5rem;">
+                    Codigo de emparejamiento: <strong style="font-size: 1.2rem; letter-spacing: 0.15em;">{{ qr.pairing_code }}</strong>
+                </p>
+            {% endif %}
+            {% if not qr.base64 and not qr.pairing_code %}
+                <p style="color: var(--text-muted);">Evolution API no devolvio un QR en este momento. Revisa los logs de la instancia.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if current_user.has_role('admin') %}
+        <div class="card" style="margin-bottom: 1rem;">
+            <h3 style="font-size: 1rem; margin-bottom: 0.5rem;">Webhook</h3>
+            {% if webhook_token_configured %}
+            <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 0.5rem;">
+                URL que debe tener configurada la instancia en Evolution API. Manten el token en secreto.
+            </p>
+            <code class="whatsapp-webhook-url">{{ webhook_url }}</code>
+            {% else %}
+            <div class="alert alert-warning">
+                <span>Falta configurar <code>EVOLUTION_WEBHOOK_TOKEN</code> en <code>.env</code>. Sin ese token el webhook rechazara todos los eventos.</span>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <div class="card" style="margin-bottom: 1rem;">
+            <h3 style="font-size: 1rem; margin-bottom: 0.75rem;">Historial de eventos</h3>
+            {% if events %}
+            <div class="table-wrapper" style="border: none;">
+                <table class="leads-table" style="margin: 0;">
+                    <thead>
+                        <tr>
+                            <th>Fecha y hora</th>
+                            <th>Evento</th>
+                            <th>Estado</th>
+                            <th>Detalle</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for ev in events %}
+                        <tr>
+                            <td style="white-space: nowrap; font-size: 0.85rem;">{{ ev.created_at }}</td>
+                            <td style="font-size: 0.85rem;">{{ ev.event }}</td>
+                            <td style="font-size: 0.85rem;">{{ ev.state or '-' }}</td>
+                            <td style="font-size: 0.85rem; color: var(--text-muted);">{{ ev.detail or '-' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p style="color: var(--text-muted); font-size: 0.9rem;">Todavia no hay eventos registrados.</p>
+            {% endif %}
+        </div>
+
+        <div class="info-box">
+            <strong>Como funciona y que tener en cuenta:</strong>
+            <ul>
+                <li>Evolution API envia el evento <code>messages.upsert</code> al CRM y el CRM registra el lead en Google Sheets. <strong>El CRM no envia mensajes</strong>.</li>
+                <li>El lead se crea con estado <strong>Nuevo</strong>, interes clasificado segun el primer mensaje y agente asignado por Round Robin.</li>
+                <li>WhatsApp puede enviar un <code>@lid</code> en lugar del celular. El CRM intenta resolverlo con los datos del evento, cache local y endpoints de Evolution; si no lo logra, guarda <code>LID:&lt;codigo&gt;</code> y actualiza el telefono cuando lo resuelve.</li>
+                <li><strong>Coexistencia:</strong> Evolution se conecta como un dispositivo vinculado de WhatsApp Web. Si se cierra la sesion (401/440) o WhatsApp Web se abre/cierra en otro dispositivo, la recepcion de leads se detiene. El CRM muestra un aviso global y verifica el estado periodicamente. Usa <strong>Ver QR de reconexion</strong> para volver a vincular.</li>
+                <li>El agente de Meta y WhatsApp Web/Evolution sobre el mismo numero pueden competir por sesiones o no descifrar mensajes; revisa la documentacion <code>EVOLUTION.md</code> del proyecto.</li>
+            </ul>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
